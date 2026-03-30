@@ -1,10 +1,17 @@
 import * as k8s from "@kubernetes/client-node";
 
-const kc = new k8s.KubeConfig();
-kc.loadFromDefault();
+let appsApi: k8s.AppsV1Api;
+let coreApi: k8s.CoreV1Api;
 
-const appsApi = kc.makeApiClient(k8s.AppsV1Api);
-const coreApi = kc.makeApiClient(k8s.CoreV1Api);
+function getClients() {
+	if (!appsApi) {
+		const kc = new k8s.KubeConfig();
+		kc.loadFromDefault();
+		appsApi = kc.makeApiClient(k8s.AppsV1Api);
+		coreApi = kc.makeApiClient(k8s.CoreV1Api);
+	}
+	return { appsApi, coreApi };
+}
 
 // Middleware options to set strategic merge patch content type for patch requests
 const strategicMergePatchOptions = {
@@ -38,6 +45,7 @@ async function listPods(
 	namespace: string,
 	labelSelector: string,
 ): Promise<PodInfo[]> {
+	const { coreApi } = getClients();
 	const res = await coreApi.listNamespacedPod({ namespace, labelSelector });
 	return (res.items ?? []).map((pod) => {
 		const status = pod.status?.containerStatuses?.[0];
@@ -59,6 +67,7 @@ async function listPods(
 }
 
 async function listDeployments(namespace: string, labelSelector: string) {
+	const { appsApi } = getClients();
 	const res = await appsApi.listNamespacedDeployment({
 		namespace,
 		labelSelector,
@@ -76,6 +85,7 @@ async function scaleDeployment(
 	name: string,
 	replicas: number,
 ) {
+	const { appsApi } = getClients();
 	await appsApi.patchNamespacedDeployment(
 		{ name, namespace, body: { spec: { replicas } } },
 		strategicMergePatchOptions,
@@ -83,6 +93,7 @@ async function scaleDeployment(
 }
 
 async function restartDeployment(namespace: string, name: string) {
+	const { appsApi } = getClients();
 	await appsApi.patchNamespacedDeployment(
 		{
 			name,
@@ -92,8 +103,7 @@ async function restartDeployment(namespace: string, name: string) {
 					template: {
 						metadata: {
 							annotations: {
-								"kubectl.kubernetes.io/restartedAt":
-									new Date().toISOString(),
+								"kubectl.kubernetes.io/restartedAt": new Date().toISOString(),
 							},
 						},
 					},
@@ -109,6 +119,7 @@ async function getPodLogs(
 	podName: string,
 	tailLines = 50,
 ): Promise<string> {
+	const { coreApi } = getClients();
 	const res = await coreApi.readNamespacedPodLog({
 		name: podName,
 		namespace,
